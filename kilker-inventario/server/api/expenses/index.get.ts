@@ -47,6 +47,12 @@ export default defineEventHandler(async (event) => {
     filters.push(eq(expenses.type, typeParam))
   }
 
+  // Ocultar anulados (?hideVoided=true). Va en el `where` y no en la página:
+  // el listado es paginado, y `total`/`totals` deben contar lo mismo que se ve.
+  if (String(query.hideVoided ?? '') === 'true') {
+    filters.push(eq(expenses.status, 'emitido'))
+  }
+
   const fromDate = toDateOnly(query.from)
   const toDate = toDateOnly(query.to)
   if (fromDate) filters.push(gte(expenses.paidAt, fromDate))
