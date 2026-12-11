@@ -39,6 +39,8 @@ export function useExpenses() {
   /** Búsqueda por quién pagó (expense_payments.paid_by). Filtro aparte de `search`. */
   const paidBy = useState('expenses-paid-by', () => '')
   const paymentStatus = useState<PaymentStatusFilter>('expenses-payment-status', () => 'todos')
+  /** Esconde los gastos anulados (filtro del servidor: también afecta paginación y totales). */
+  const hideVoided = useState('expenses-hide-voided', () => false)
   const user = useSupabaseUser()
   const supabase = useSupabaseClient()
 
@@ -62,6 +64,7 @@ export function useExpenses() {
       if (storeId.value) q.set('storeId', String(storeId.value))
       if (type.value) q.set('type', type.value)
       if (paymentStatus.value !== 'todos') q.set('paymentStatus', paymentStatus.value)
+      if (hideVoided.value) q.set('hideVoided', 'true')
       if (from.value) q.set('from', from.value)
       if (to.value) q.set('to', to.value)
       if (search.value.trim()) q.set('q', search.value.trim())
@@ -104,7 +107,7 @@ export function useExpenses() {
       else void refresh()
     }
 
-    watch([storeId, type, paymentStatus, from, to], resetAndRefresh)
+    watch([storeId, type, paymentStatus, hideVoided, from, to], resetAndRefresh)
 
     // Los dos campos de texto sí se debouncean: sin esto cada tecla dispara
     // una petición (y la de `paidBy` además consulta expense_payments).
@@ -120,7 +123,7 @@ export function useExpenses() {
     watch(page, () => void refresh())
   })
 
-  return { expenses, total, totals, page, pageSize, pending, error, storeId, type, paymentStatus, from, to, search, paidBy, refresh }
+  return { expenses, total, totals, page, pageSize, pending, error, storeId, type, paymentStatus, hideVoided, from, to, search, paidBy, refresh }
 }
 
 // composables/useAllExpenses.ts

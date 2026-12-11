@@ -1,16 +1,19 @@
 <script setup lang="ts">
-useHead({ title: 'Gastos · Inventario Kilker' })
-
-import type { ApiExpense, ApiExpensePayment, PaymentMethod } from '~/types/inventario'
+import * as XLSX from 'xlsx'
 import {
   PAYMENT_LABELS,
   EXPENSE_TYPE_LABELS,
   EXPENSE_PAYMENT_STATUS_LABELS,
   EXPENSE_PAYMENT_STATUS_COLORS,
   PAYMENT_STATUS_FILTER_OPTIONS,
+  type ApiExpense,
+  type ApiExpensePayment,
+  type PaymentMethod,
   type ExpenseType
 } from '~/types/inventario'
-const { expenses, total, totals, page, pageSize, pending, error, storeId, type, paymentStatus, from, to, search, paidBy, refresh } = useExpenses()
+
+useHead({ title: 'Gastos · Inventario Kilker' })
+const { expenses, total, totals, page, pageSize, pending, error, storeId, type, paymentStatus, hideVoided, from, to, search, paidBy, refresh } = useExpenses()
 const { data: stores } = useStores()
 const { me, canWrite, seesAllStores } = useMe()
 const isAdmin = computed(() => me.value?.role === 'admin')
@@ -66,6 +69,7 @@ const hasFilters = computed(
     !!to.value ||
     !!type.value ||
     paymentStatus.value !== 'todos' ||
+    hideVoided.value ||
     storeId.value != null
 )
 
@@ -77,7 +81,98 @@ function clearFilters() {
   to.value = undefined
   type.value = undefined
   paymentStatus.value = 'todos'
+  hideVoided.value = false
   storeId.value = undefined
+}
+
+// ───────────────────────────────────────────────
+//  EXPORTACIÓN A EXCEL
+// ───────────────────────────────────────────────
+// Exportar es una LECTURA: la ven todos los roles. Se pide el endpoint SIN
+// `page` (arreglo completo); el aislamiento por sucursal lo pone el servidor.
+// Los montos se leen tal cual (IVA y total a pagar vienen de las columnas
+// generadas de la base): aquí no se recalcula nada.
+const exportingAll = ref(false)
+const exportingFiltered = ref(false)
+
+function expensesToSheet(rows: ApiExpense[]) {
+  return rows.map((e) => ({
+    'Fecha factura': e.paidAt ?? '',
+    Proveedor: e.supplier ?? '',
+    Factura: e.supplierInvoiceNumber ?? '',
+    Tipo: e.type,
+    Sucursal: e.storeCode ?? '',
+    Conceptos: e.items.map((it) => it.reason).join('; '),
+    Subtotal: e.subtotal,
+    'IVA (16%)': e.iva,
+    'Ret. IVA': Number(e.retentionIva ?? 0),
+    'Ret. ISR': Number(e.retentionIsr ?? 0),
+    'Total a pagar': e.totalToPay,
+    Pagado: e.totalPaid,
+    Saldo: e.balance,
+    'Estado de pago': EXPENSE_PAYMENT_STATUS_LABELS[e.paymentStatus] ?? '',
+    'Pagado por': e.payers.join(', '),
+    Nota: e.note ?? '',
+    'Registró': e.createdByName ?? '',
+    'Fecha registro': fmtDate(e.createdAt),
+    'Motivo anulación': e.status === 'anulado' ? (e.voidReason ?? '') : ''
+  }))
+}
+
+function downloadExpensesWorkbook(rows: ApiExpense[], filenamePrefix: string) {
+  const workbook = XLSX.utils.book_new()
+
+  const sheet = XLSX.utils.json_to_sheet(expensesToSheet(rows))
+  sheet['!cols'] = [
+    { wch: 12 }, { wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 9 }, { wch: 40 },
+    { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 12 },
+    { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 30 }, { wch: 20 }, { wch: 20 },
+    { wch: 30 }
+  ]
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Gastos')
+
+  const fecha = new Date().toISOString().slice(0, 10)
+  XLSX.writeFile(workbook, `${filenamePrefix}_${fecha}.xlsx`)
+}
+
+async function runExport(query: Record<string, string | number>, prefix: string, flag: Ref<boolean>) {
+  flag.value = true
+  try {
+    const rows = await apiFetch<ApiExpense[]>('/api/expenses', { query })
+    if (!rows.length) {
+      toast.add({ title: 'Sin datos para exportar', color: 'warning', icon: 'i-lucide-info' })
+      return
+    }
+    downloadExpensesWorkbook(rows, prefix)
+  } catch (e) {
+    toast.add({
+      title: 'No se pudo exportar',
+      description: apiErrorMessage(e),
+      color: 'error',
+      icon: 'i-lucide-triangle-alert'
+    })
+  } finally {
+    flag.value = false
+  }
+}
+
+/** Todos los gastos visibles para el rol, sin ningún filtro. */
+function exportAll() {
+  return runExport({}, 'gastos-todos', exportingAll)
+}
+
+/** Los mismos filtros que el listado (`useExpenses().refresh`), sin paginar. */
+function exportFiltered() {
+  const query: Record<string, string | number> = {}
+  if (storeId.value) query.storeId = storeId.value
+  if (type.value) query.type = type.value
+  if (paymentStatus.value !== 'todos') query.paymentStatus = paymentStatus.value
+  if (hideVoided.value) query.hideVoided = 'true'
+  if (from.value) query.from = from.value
+  if (to.value) query.to = to.value
+  if (search.value.trim()) query.q = search.value.trim()
+  if (paidBy.value.trim()) query.paidBy = paidBy.value.trim()
+  return runExport(query, 'gastos-filtrados', exportingFiltered)
 }
 
 // ───────────────────────────────────────────────
@@ -535,9 +630,29 @@ onMounted(() => {
         <h1 class="text-2xl font-semibold">Gastos</h1>
         <p class="text-sm text-muted">{{ total }} gasto(s)</p>
       </div>
-      <UButton v-if="canWrite" icon="i-lucide-plus" color="primary" @click="openCreate">
-        Nuevo gasto
-      </UButton>
+      <div class="flex flex-wrap gap-2">
+        <UButton
+          icon="i-lucide-file-spreadsheet"
+          color="neutral"
+          variant="subtle"
+          :loading="exportingAll"
+          @click="exportAll"
+        >
+          Exportar todo
+        </UButton>
+        <UButton
+          icon="i-lucide-file-spreadsheet"
+          color="neutral"
+          variant="subtle"
+          :loading="exportingFiltered"
+          @click="exportFiltered"
+        >
+          Exportar con filtro
+        </UButton>
+        <UButton v-if="canWrite" icon="i-lucide-plus" color="primary" @click="openCreate">
+          Nuevo gasto
+        </UButton>
+      </div>
     </header>
 
     <div class="space-y-3">
@@ -550,6 +665,7 @@ onMounted(() => {
         <USelect v-if="seesAllStores" v-model="storeFilter" :items="storeFilterItems" class="w-60" />
         <USelect v-model="type" :items="expenseTypeFilterItems" placeholder="Tipo de gasto" class="w-48" />
         <USelect v-model="paymentStatus" :items="PAYMENT_STATUS_FILTER_OPTIONS" class="w-44" />
+        <USwitch v-model="hideVoided" label="Ocultar anulados" />
         <BotonLimpiarFiltros :active="hasFilters" @clear="clearFilters" />
       </div>
     </div>
