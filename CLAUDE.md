@@ -346,7 +346,7 @@ aplicado: migración **`0040`**.
 | **Ventas** | `ventas/nueva`, `ventas/index` (modal de pagos) | `POST/GET /api/sales`, `GET /api/sales/:id`, `POST /api/sales/:id/void`, `GET/POST /api/sales/:id/payments` |
 | **Transferencias** | `transferencias/nueva`, `transferencias/index` | `POST/GET /api/transfers`, `GET /api/transfers/:id`, `POST /api/transfers/:id/receive`, `POST /api/transfers/:id/cancel` |
 | **Clientes** | `clientes/index` | `GET/POST /api/customers`, `PATCH/DELETE /api/customers/:id` |
-| **Gastos** | `gastos/index` | `GET/POST /api/expenses` (filtros `?q`, `?paidBy`, `?type`, `?storeId`, fechas), `PATCH /api/expenses/:id`, `GET/POST /api/expenses/:id/payments`, `POST /api/expenses/:id/void` |
+| **Gastos** | `gastos/index` | `GET/POST /api/expenses` (filtros `?q`, `?paidBy`, `?type`, `?storeId`, `?hideVoided=true`, fechas), `PATCH /api/expenses/:id`, `GET/POST /api/expenses/:id/payments`, `POST /api/expenses/:id/void` |
 | **Cortes de caja** | `cortes/index` | `GET/POST /api/cortes`, `GET /api/cortes/:id`, **`DELETE /api/cortes/:id`** |
 | **Tickets de corrección** | `tickets/ventas`, `tickets/entradas`, `tickets/gastos` (las tres montan `components/TicketsPanel.vue`; `tickets/index` solo redirige a ventas) | `GET/POST /api/tickets` (filtro `?target=factura\|movimiento\|gasto`), `POST /api/tickets/:id/resolve` |
 | **Administración** | `tiendas/index`, `empleados/index`, `cuentas/index`, `cuentas/movimientos` | `GET/POST /api/stores`, `PATCH /api/stores/:id`, `GET/POST /api/users`, `PATCH /api/users/:id`, `GET/POST /api/bank-accounts`, `PATCH /api/bank-accounts/:id`, `GET/POST /api/banks-movements`. Las cuatro pantallas las abre `ADMIN_AREA_ROLES` (`admin` + `admin_tienda`), pero el de sucursal va acotado — ver §7. |
@@ -411,7 +411,8 @@ aplicado: migración **`0040`**.
     limpiar dejaba el chip «Mes» marcado mostrando todo el histórico, y volver a
     pulsarlo no reparaba nada porque `period` ya valía eso.
 - **Exportación a Excel** (SheetJS, en el cliente) desde catálogo (valor de inventario),
-  historial de entradas e historial de ventas (hoja resumen + hoja de líneas), con dos
+  historial de entradas, historial de ventas (hoja resumen + hoja de líneas) y **gastos**
+  (una sola hoja `Gastos`, una fila por factura; "con filtro" respeta también `?hideVoided`), con dos
   variantes: "Exportar todo" y "Exportar con filtro". El de ventas lleva **IVA (16%) y
   Total con IVA** en la hoja `Resumen` (por bucket) y en la hoja `Ventas` (por factura);
   el IVA del bucket se saca del total del bucket, **no** sumando el IVA factura por
